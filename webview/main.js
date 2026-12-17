@@ -338,6 +338,59 @@
     return String(Number(v.toPrecision(5)));
   }
 
+  // webview/src/relay.ts
+  var live = /* @__PURE__ */ new Map();
+  var session = Math.random().toString(36).slice(2);
+  var seq = 0;
+  function base64ToArrayBuffer(b64) {
+    const raw = atob(b64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes.buffer;
+  }
+  var RelaySocket = class {
+    constructor(port, post) {
+      this.post = post;
+      /** Same values as WebSocket.readyState. */
+      this.readyState = 0;
+      this.binaryType = "arraybuffer";
+      this.onopen = null;
+      this.onclose = null;
+      this.onerror = null;
+      this.onmessage = null;
+      this.id = `${session}-${++seq}`;
+      live.set(this.id, this);
+      post({ command: "relay_open", id: this.id, port });
+    }
+    send(data) {
+      if (this.readyState === 1) this.post({ command: "relay_send", id: this.id, data });
+    }
+    close() {
+      if (this.readyState === 3) return;
+      this.post({ command: "relay_close", id: this.id });
+      this.finish();
+    }
+    finish() {
+      this.readyState = 3;
+      live.delete(this.id);
+      this.onclose?.();
+    }
+    /** Route a relay_event message from the extension to its socket. */
+    static dispatch(msg) {
+      const socket = live.get(msg.id);
+      if (!socket) return;
+      if (msg.event === "open") {
+        socket.readyState = 1;
+        socket.onopen?.();
+      } else if (msg.event === "message") {
+        const data = msg.data ?? "";
+        socket.onmessage?.({ data: msg.binary ? base64ToArrayBuffer(data) : data });
+      } else {
+        socket.finish();
+      }
+    }
+  };
+
   // webview/src/main.ts
   var vscode = acquireVsCodeApi();
   var plots = [];
@@ -574,6 +627,9 @@
       case "set_ports":
         updateConnections(message.backends);
         break;
+      case "relay_event":
+        RelaySocket.dispatch(message);
+        break;
       case "set_active_file":
         broadcastToBackends({
           type: "set_active_file",
@@ -694,16 +750,18 @@
       }
     }
   }
-  function connectToPort(port, language) {
+  function connectToPort(port, language, viaRelay = false) {
     const url = portUrls.get(Number(port)) || "ws://127.0.0.1:" + port;
-    log(`Connecting to ${url}...`);
+    log(viaRelay ? `Connecting to port ${port} through the extension host...` : `Connecting to ${url}...`);
     try {
-      const socket = new WebSocket(url);
+      const socket = viaRelay ? new RelaySocket(Number(port), (m) => vscode.postMessage(m)) : new WebSocket(url);
+      let opened = false;
       socket.binaryType = "arraybuffer";
       let heartbeat;
       let p = port;
       let lang = language;
       socket.onopen = () => {
+        opened = true;
         log(`Connected to port ${p}`);
         clearReconnect(p);
         activeSockets.set(p, socket);
@@ -740,6 +798,10 @@
         activeSockets.delete(p);
         portLanguages.delete(p);
         updateConnectionStatus(activeSockets.size > 0);
+        if (!viaRelay && !opened && !socket._intentionalClose) {
+          socket.onclose = null;
+          connectToPort(p, lang, true);
+        }
       };
       socket.onmessage = (event) => {
         if (typeof event.data === "string") {
@@ -755,6 +817,7 @@
       };
     } catch (e) {
       log(`Failed connection to ${port}: ${e?.message ?? e}`);
+      if (!viaRelay) connectToPort(port, language, true);
     }
   }
   function handleBinaryMessage(buffer, port) {
@@ -1822,8 +1885,8 @@
     const fx = o.content.offX, fy = o.content.offY;
     const tip = ensureInspectTip();
     const pts = measurePts.slice();
-    const live = pts.length === 1 ? { px: curPx, py: curPy } : null;
-    const a = pts[0], b = pts[1] || live;
+    const live2 = pts.length === 1 ? { px: curPx, py: curPy } : null;
+    const a = pts[0], b = pts[1] || live2;
     o.ctx.fillStyle = o.ctx.strokeStyle = "rgba(255,64,129,0.95)";
     for (const p of pts) {
       o.ctx.beginPath();

@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://open-vsx.org/extension/ofurkancoban/r-plot-pro"><img src="https://img.shields.io/open-vsx/dt/ofurkancoban/r-plot-pro?style=for-the-badge" alt="Open VSX Downloads"></a>
-  <img src="https://img.shields.io/badge/Version-0.55.1-green?style=for-the-badge" alt="Version">
+  <img src="https://img.shields.io/badge/Version-0.55.2-green?style=for-the-badge" alt="Version">
   <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="License">
   <a href="https://marketplace.visualstudio.com/items?itemName=ofurkancoban.r-plot-pro"><img src="https://img.shields.io/badge/Marketplace-ofurkancoban-blue?style=for-the-badge&logo=visual-studio-code" alt="VS Code Marketplace"></a>
 </p>
@@ -25,6 +25,7 @@ Tired of switching between VS Code and external windows just to see your plots? 
 
 - ✅ **R Support** - Works with Base R and ggplot2.
 - ✅ **Julia Support** - Works with CairoMakie and Plots.jl.
+- ✅ **RSCode Support** - Works in RSCode as well as VS Code, for both R and Julia.
 - ✅ **Side panel plot viewer** - Opens in the right sidebar, just like RStudio.
 - ✅ **Automatic plot capture** - Every plot you create appears instantly.
 - ✅ **Universal Capture Engine** - Supports both Base R and ggplot2 automatically.
@@ -178,7 +179,7 @@ f # Plot is captured instantly
 
 ## 🔧 Requirements
 
-- **VS Code** 1.85.0 or higher
+- **VS Code** 1.85.0 or higher, or **RSCode** (install from [Open VSX](https://open-vsx.org/extension/ofurkancoban/r-plot-pro); R Plot Pro 0.55.2 or higher)
 - **R** 4.0.0 or higher (for R users)
 - **Julia** 1.9.0 or higher (for Julia users)
 
@@ -251,6 +252,11 @@ This extension works out of the box with no configuration needed. Advanced users
 ---
 
 ## 🔄 Release Notes
+
+### 0.55.2 - RSCode support
+
+- **New: RSCode support** - R and Julia plots now appear in RSCode. Its webviews run on WebKit, which blocks the direct local connection to the plot server, so the viewer stayed empty. When the direct connection fails, the viewer now connects through the extension host instead.
+- **Fixed: `command 'workbench.action.focusPanel' not found`** no longer shows up in the logs of editors that do not implement that command.
 
 ### 0.47.0 - Windows, remote and connection fixes
 

@@ -1,5 +1,13 @@
 # R Plot Pro - Release Notes
 
+## v0.55.2 - RSCode support
+
+### Added
+- **RSCode support** - R and Julia plots now appear in RSCode. The extension activated and attached to the session there, but the viewer stayed empty: RSCode hosts webviews in WebKit, which, unlike Chromium, refuses a `ws://127.0.0.1` connection from an `https` page. WebKit reports this with an error and no close event, so the auto-reconnect never started either. When a direct connection fails before opening, the viewer now reaches the plot server through the extension host, limited to the ports of known plot servers. VS Code still uses the direct connection first.
+
+### Fixed
+- **`command 'workbench.action.focusPanel' not found`** - editors that do not implement this command logged an unhandled error at startup. It is now ignored.
+
 ## v0.55.1 - Packaging fix
 
 ### Fixed

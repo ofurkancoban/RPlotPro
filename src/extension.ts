@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { SocketRelay } from './relay';
 
 type Backend = { port: number; language?: string };
 type ResolvedBackend = Backend & { wsUrl: string };
@@ -272,12 +273,16 @@ export function activate(context: vscode.ExtensionContext) {
                 );
             }, 100);
 
+            const relay = plotProvider.createRelay(panel.webview);
+            panel.onDidDispose(() => relay.closeAll());
+
             // Forward messages from panel to handle export/config same way
             panel.webview.onDidReceiveMessage(message => {
-                if (handleCodeMessage(message)) {
+                if (relay.handle(message) || handleCodeMessage(message)) {
                     return;
                 }
                 if (message.command === 'request_config') {
+                    relay.closeAll(); // sent once per page load: drop a previous page's sockets
                     const backends = plotProvider.getBackends();
                     if (backends.length > 0) {
                         resolveBackends(backends).then(rb =>
@@ -619,7 +624,8 @@ export function activate(context: vscode.ExtensionContext) {
             }
         }));
 
-        vscode.commands.executeCommand('workbench.action.focusPanel');
+        // Not every VS Code derivative implements this command.
+        vscode.commands.executeCommand('workbench.action.focusPanel').then(undefined, () => { });
         vscode.commands.executeCommand('rPlotViewer.mainView.focus');
     }
 
@@ -724,9 +730,14 @@ class PlotViewProvider implements vscode.WebviewViewProvider {
 
         webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
 
+        const relay = this.createRelay(webviewView.webview);
+        webviewView.onDidDispose(() => relay.closeAll());
+
         webviewView.webview.onDidReceiveMessage(message => {
+            if (relay.handle(message)) return;
             switch (message.command) {
                 case 'request_config':
+                    relay.closeAll(); // sent once per page load: drop a previous page's sockets
                     this.checkAndSendConfig();
                     break;
                 case 'open_new_window':
@@ -802,6 +813,15 @@ class PlotViewProvider implements vscode.WebviewViewProvider {
             console.error('Error reading plot ports:', e);
             return [];
         }
+    }
+
+    // Socket relay for a webview whose engine cannot reach the plot server directly.
+    public createRelay(webview: vscode.Webview): SocketRelay {
+        return new SocketRelay(
+            msg => { webview.postMessage(msg); },
+            port => this.getBackends().some(b => b.port === port),
+            logLine
+        );
     }
 
     private async checkAndSendConfig() {

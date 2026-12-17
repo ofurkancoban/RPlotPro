@@ -11,6 +11,7 @@ const vscode = require("vscode");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
+const relay_1 = require("./relay");
 // Structured logging: one output channel + a small ring buffer so the
 // "Report Issue" command can attach recent activity to a prefilled GitHub issue.
 let outputChannel;
@@ -233,12 +234,15 @@ function activate(context) {
         setTimeout(() => {
             vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow').then(() => { }, (err) => { console.error('Failed to move to new window:', err); });
         }, 100);
+        const relay = plotProvider.createRelay(panel.webview);
+        panel.onDidDispose(() => relay.closeAll());
         // Forward messages from panel to handle export/config same way
         panel.webview.onDidReceiveMessage(message => {
-            if (handleCodeMessage(message)) {
+            if (relay.handle(message) || handleCodeMessage(message)) {
                 return;
             }
             if (message.command === 'request_config') {
+                relay.closeAll(); // sent once per page load: drop a previous page's sockets
                 const backends = plotProvider.getBackends();
                 if (backends.length > 0) {
                     resolveBackends(backends).then(rb => panel.webview.postMessage({ command: 'set_ports', backends: rb }));
@@ -560,7 +564,8 @@ function activate(context) {
                 vscode.window.showWarningMessage('R Plot Pro: No active terminal to attach to. Focus an R terminal first.');
             }
         }));
-        vscode.commands.executeCommand('workbench.action.focusPanel');
+        // Not every VS Code derivative implements this command.
+        vscode.commands.executeCommand('workbench.action.focusPanel').then(undefined, () => { });
         vscode.commands.executeCommand('rPlotViewer.mainView.focus');
     }
     // Send active R file to backend when editor changes
@@ -645,9 +650,14 @@ class PlotViewProvider {
             localResourceRoots: [this._extensionUri]
         };
         webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
+        const relay = this.createRelay(webviewView.webview);
+        webviewView.onDidDispose(() => relay.closeAll());
         webviewView.webview.onDidReceiveMessage(message => {
+            if (relay.handle(message))
+                return;
             switch (message.command) {
                 case 'request_config':
+                    relay.closeAll(); // sent once per page load: drop a previous page's sockets
                     this.checkAndSendConfig();
                     break;
                 case 'open_new_window':
@@ -729,6 +739,10 @@ class PlotViewProvider {
             console.error('Error reading plot ports:', e);
             return [];
         }
+    }
+    // Socket relay for a webview whose engine cannot reach the plot server directly.
+    createRelay(webview) {
+        return new relay_1.SocketRelay(msg => { webview.postMessage(msg); }, port => this.getBackends().some(b => b.port === port), logLine);
     }
     async checkAndSendConfig() {
         const backends = this.getBackends();

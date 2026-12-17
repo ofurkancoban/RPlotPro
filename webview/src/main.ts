@@ -1,4 +1,5 @@
 import * as RPlotCore from './index';
+import { RelaySocket } from './relay';
 // Provided by the VS Code webview host at runtime.
 declare const acquireVsCodeApi: any;
 
@@ -313,6 +314,9 @@ window.addEventListener('message', event => {
         case 'set_ports':
             updateConnections(message.backends);
             break;
+        case 'relay_event':
+            RelaySocket.dispatch(message);
+            break;
         case 'set_active_file':
             // Broadcast to all active backends
             broadcastToBackends({ 
@@ -435,20 +439,24 @@ function broadcastToBackends(data, targetPort = null) {
     }
 }
 
-function connectToPort(port, language) {
+function connectToPort(port, language, viaRelay = false) {
     // Prefer the URL the extension resolved via asExternalUri (handles Remote-SSH,
     // WSL, Dev Containers and Codespaces port forwarding); fall back to loopback.
     const url = portUrls.get(Number(port)) || ('ws://127.0.0.1:' + port);
-    log(`Connecting to ${url}...`);
+    log(viaRelay ? `Connecting to port ${port} through the extension host...` : `Connecting to ${url}...`);
     
     try {
-        const socket = new WebSocket(url);
+        const socket: WebSocket | RelaySocket = viaRelay
+            ? new RelaySocket(Number(port), (m) => vscode.postMessage(m))
+            : new WebSocket(url);
+        let opened = false;
         socket.binaryType = 'arraybuffer';
         let heartbeat;
         let p = port;
         let lang = language;
 
         socket.onopen = () => {
+            opened = true;
             log(`Connected to port ${p}`);
             clearReconnect(p);   // reset backoff on a successful connection
             activeSockets.set(p, socket);
@@ -490,6 +498,14 @@ function connectToPort(port, language) {
             activeSockets.delete(p);
             portLanguages.delete(p);
             updateConnectionStatus(activeSockets.size > 0);
+            // Never opened: either the server is down or the engine refuses ws://
+            // from this page. WebKit reports the latter with an error and no close
+            // event, so retry through the extension host, whose close event then
+            // drives the normal reconnect path.
+            if (!viaRelay && !opened && !socket._intentionalClose) {
+                socket.onclose = null;
+                connectToPort(p, lang, true);
+            }
         };
 
         socket.onmessage = (event) => {
@@ -505,6 +521,7 @@ function connectToPort(port, language) {
         };
     } catch (e) {
         log(`Failed connection to ${port}: ${(e as any)?.message ?? e}`);
+        if (!viaRelay) connectToPort(port, language, true);
     }
 }
 
